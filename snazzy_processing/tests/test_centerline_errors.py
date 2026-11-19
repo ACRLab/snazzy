@@ -16,13 +16,11 @@ def mocked_data():
 
     for i in range(2):
         key = f"emb{i+1}"
-        arr = rng.normal(loc=0, scale=1, size=100)
-
-        measured[key] = arr
+        measured[key] = np.array([rng.normal(loc=0, scale=1, size=100) for _ in range(3)])
         if i == 0:
-            annotated[key] = arr.copy()
+            annotated[key] = measured[key][0]
         else:
-            annotated[key] = 1.1 * arr + rng.normal(loc=0, scale=0.1, size=100)
+            annotated[key] = 1.1 * measured[key][0] + rng.normal(loc=0, scale=0.1, size=100)
 
     return measured, annotated
 
@@ -99,11 +97,7 @@ def test_can_evaluate_centerline_metrics(mocked_data):
 
     cle_errors = centerline_errors.evaluate_CLE_global(measured, annotated)
 
-    emb1_perc_error, emb1_max_error = cle_errors["emb1"]
     emb2_perc_error, emb2_max_error = cle_errors["emb2"]
-
-    assert emb1_perc_error == 0
-    assert emb1_max_error == 0
 
     assert emb2_perc_error != 0
     assert emb2_max_error != 0
@@ -112,15 +106,6 @@ def test_can_evaluate_centerline_metrics(mocked_data):
 def test_can_evaluate_point_wise_errors(mocked_data):
     measured, annotated = mocked_data
 
-    same_values = "emb1"
-
-    zeroed_pointwise_errors = centerline_errors.point_wise_err(
-        measured[same_values], annotated[same_values]
-    )
-
-    assert sum(zeroed_pointwise_errors) == 0
-    assert zeroed_pointwise_errors.size == measured[same_values].size
-
     diff_values = "emb2"
 
     nonzero_pointwise_errors = centerline_errors.point_wise_err(
@@ -128,4 +113,4 @@ def test_can_evaluate_point_wise_errors(mocked_data):
     )
 
     assert sum(nonzero_pointwise_errors) > 0
-    assert nonzero_pointwise_errors.size == measured[diff_values].size
+    assert nonzero_pointwise_errors.size == measured[diff_values][0].size

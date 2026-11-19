@@ -19,10 +19,11 @@ def compare(measured: np.ndarray, annotated: np.ndarray):
 
 
 def point_wise_err(measured: np.ndarray, annotated: np.ndarray):
-    min_len = min(measured.shape[0], annotated.shape[0])
+    avg_measured = np.average(measured, axis=0)
+    min_len = min(avg_measured.shape[0], annotated.shape[0])
     annotated = annotated[:min_len]
-    measured = measured[:min_len]
-    return np.abs(measured - annotated) / annotated
+    avg_measured = avg_measured[:min_len]
+    return np.abs(avg_measured - annotated) / annotated
 
 
 def get_matching_embryos(
@@ -57,6 +58,6 @@ def get_matching_embryos(
     return pairs
 
 
-def evaluate_CLE_global(measured: list[Path], annotated: list[Path]):
-    """Compares measured values against manually annotated data."""
-    return {e: compare(measured[e], annotated[e]) for e in measured.keys()}
+def evaluate_CLE_global(measurements: dict[str, np.ndarray], annotated: dict[str, np.ndarray]):
+    """Compares measurements values against manually annotated data."""
+    return {e: compare(np.average(measurements[e], axis=0), annotated[e]) for e in measurements.keys()}
