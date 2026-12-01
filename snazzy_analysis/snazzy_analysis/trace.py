@@ -190,10 +190,22 @@ class Trace:
     def compute_ratiom_gcamp(self):
         """Computes the ratiometric GCaMP signal by dividing the raw GCaMP
         signal by the savgol filtered tdTomato signal."""
-        smoothed = spsig.savgol_filter(
-            self.struct[: self.trim_idx], 151, 2, deriv=0
-        )
-        return self.active[: self.trim_idx] / smoothed
+        should_smooth_struct_signal = self.pd_params.get('should_smooth_struct_signal', False)
+        if should_smooth_struct_signal:
+            filter_wlen = 151
+
+            if len(self.struct) < filter_wlen or self.trim_idx < filter_wlen:
+                filter_wlen = min(len(self.struct), self.trim_idx) // 2
+
+            smoothed = spsig.savgol_filter(
+                self.struct[: self.trim_idx], filter_wlen, 2, deriv=0
+            )
+            smoothed_ratiom = self.active[: self.trim_idx] / smoothed
+            after_hatching_ratiom = self.active[self.trim_idx:] / self.struct[self.trim_idx:]
+
+            return np.concatenate([smoothed_ratiom, after_hatching_ratiom])
+
+        return self.active / self.struct
 
     def reflect_edges(self, signal, window_size=160):
         """Reflects edges so we can fit windows of size window_size for the

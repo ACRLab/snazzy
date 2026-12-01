@@ -107,6 +107,8 @@ class PDParams(BaseModel):
     port_peaks_thres: float
         Minimum value as a percentage of the maximum peak within `port_peaks_window_size` required when porting a peak to dff values.
         Defaults to 70.
+    should_smooth_struct_signal: boolean
+        Smooth structural channel before calculating DFF.
     """
 
     peak_width: float = 0.98
@@ -122,6 +124,7 @@ class PDParams(BaseModel):
     local_thres_value: float = 75.0
     port_peaks_window_size: int = 30
     port_peaks_thres: float = 70.0
+    should_smooth_struct_signal: bool = False
 
 
 class EmbryoParams(BaseModel):

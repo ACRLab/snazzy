@@ -38,6 +38,7 @@ KEY_TYPES = {
     "manual_remove": list,
     "manual_widths": dict,
     "manual_trim_idx": int,
+    "should_smooth_struct_signal": bool,
 }
 
 
