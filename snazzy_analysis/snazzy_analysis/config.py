@@ -107,6 +107,9 @@ class PDParams(BaseModel):
     port_peaks_thres: float
         Minimum value as a percentage of the maximum peak within `port_peaks_window_size` required when porting a peak to dff values.
         Defaults to 70.
+    wlen: int
+        Number of samples on either side of a click affected by manual peak editing.
+        Defaults to 2.
     should_smooth_struct_signal: boolean
         Smooth structural channel before calculating DFF.
     """
@@ -124,6 +127,7 @@ class PDParams(BaseModel):
     local_thres_value: float = 75.0
     port_peaks_window_size: int = 30
     port_peaks_thres: float = 70.0
+    wlen: int = 2
     should_smooth_struct_signal: bool = False
 
 

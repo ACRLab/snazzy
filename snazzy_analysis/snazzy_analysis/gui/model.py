@@ -259,13 +259,14 @@ class Model:
         )
         return new_peak, new_peaks
 
-    def remove_peak(self, x, emb_name, trace, wlen=2):
+    def remove_peak(self, x, emb_name, trace, wlen=None):
         # load corrected data to reconcile with the new add
         dataset = self.selected_dataset
         corrected_peaks = dataset.config.get_corrected_peaks(emb_name)
         manual_add = [] if not corrected_peaks else corrected_peaks["manual_peaks"]
         manual_widths = {} if not corrected_peaks else corrected_peaks["manual_widths"]
-        wlen = wlen if not corrected_peaks else corrected_peaks["wlen"]
+        if wlen is None:
+            wlen = 2 if not corrected_peaks else corrected_peaks["wlen"]
 
         removed, new_arr, added_peaks, filtered_peak_widths = self.pm.remove_peak(
             x, trace, manual_add, manual_widths, wlen

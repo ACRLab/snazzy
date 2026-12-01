@@ -410,6 +410,9 @@ class MainWindow(QMainWindow):
 
         self.plot_widget.add_peak_fired.connect(self.add_peak)
         self.plot_widget.remove_peak_fired.connect(self.remove_peak)
+        self.plot_widget.peak_edit_hovered.connect(self._show_peak_edit_region)
+        self.plot_widget.peak_edit_hover_ended.connect(self._hide_peak_edit_region)
+        self.peak_edit_region = None
         # Graph end
 
         # All traces start
@@ -530,7 +533,10 @@ class MainWindow(QMainWindow):
         emb_name = embryo.name
 
         x = self.model.get_index_from_X_pos(x, self.use_dev_time)
-        new_peak, new_peaks = self.model.add_peak(x, emb_name, trace)
+
+        pd_params = trace.config.get_pd_params()
+        wlen = pd_params.get('wlen', 2)
+        new_peak, new_peaks = self.model.add_peak(x, emb_name, trace, wlen=wlen)
 
         trace.to_add.append(new_peak)
         trace.peak_idxes = new_peaks
@@ -543,7 +549,10 @@ class MainWindow(QMainWindow):
         emb_name = embryo.name
 
         x = self.model.get_index_from_X_pos(x, self.use_dev_time)
-        removed_peaks, new_peaks = self.model.remove_peak(x, emb_name, trace)
+
+        pd_params = trace.config.get_pd_params()
+        wlen = pd_params.get('wlen', 2)
+        removed_peaks, new_peaks = self.model.remove_peak(x, emb_name, trace, wlen=wlen)
 
         trace.to_remove.extend(removed_peaks)
         trace.peak_idxes = new_peaks
@@ -704,6 +713,53 @@ class MainWindow(QMainWindow):
     def _clear_current_plot(self):
         self.plot_widget.clear()
         self.plot_channels.clear()
+        self.peak_edit_region = None
+
+    def _peak_edit_wlen(self):
+        pd_params = self.model.selected_trace.config.get_pd_params()
+        return max(0, int(pd_params.get("wlen", 2)))
+
+    def _show_peak_edit_region(self, x, mode):
+        trace = self.model.selected_trace
+        if trace is None:
+            return
+
+        wlen = self._peak_edit_wlen()
+        center_idx = self.model.get_index_from_X_pos(x, self.use_dev_time)
+        center_idx = min(max(center_idx, 0), len(trace.time) - 1)
+        start_idx = max(center_idx - wlen, 0)
+        end_idx = min(center_idx + wlen, len(trace.time) - 1)
+
+        if self.use_dev_time:
+            x_values = self.model.selected_embryo.lin_developmental_time
+        else:
+            x_values = trace.time / 60
+
+        region_values = (x_values[start_idx], x_values[end_idx])
+        if self.peak_edit_region is None:
+            self.peak_edit_region = pg.LinearRegionItem(
+                values=region_values,
+                movable=False,
+                brush=pg.mkBrush(50, 205, 50, 55),
+                pen=pg.mkPen("limegreen"),
+            )
+            self.plot_widget.addItem(self.peak_edit_region)
+        else:
+            self.peak_edit_region.setRegion(region_values)
+
+        if mode == "remove":
+            self.peak_edit_region.setBrush(pg.mkBrush(220, 20, 60, 55))
+            for line in self.peak_edit_region.lines:
+                line.setPen(pg.mkPen("crimson"))
+        else:
+            self.peak_edit_region.setBrush(pg.mkBrush(50, 205, 50, 55))
+            for line in self.peak_edit_region.lines:
+                line.setPen(pg.mkPen("limegreen"))
+
+    def _hide_peak_edit_region(self):
+        if self.peak_edit_region is not None:
+            self.plot_widget.removeItem(self.peak_edit_region)
+            self.peak_edit_region = None
 
     def _plot_raw_trace(self, time, dff):
         self.plot_widget.plot(time, dff)
