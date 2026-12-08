@@ -2,16 +2,14 @@
 snazzy_processing/data/*
 snazzy_analysis/data/*
 
+snazzy_analysis/paper_prep/*
+snazzy_analysis/notebooks/*
+
 # add annotated data for ROI length evaluation
 !snazzy_processing/data/20240611/
 snazzy_processing/data/20240611/*
 !snazzy_processing/data/20240611/annotated
 !snazzy_processing/data/20240611/emb_sizes
-
-!snazzy_processing/data/20250206/
-snazzy_processing/data/20250206/*
-!snazzy_processing/data/20250206/annotated
-!snazzy_processing/data/20250206/emb_sizes
 
 # dir with output files
 */results/
@@ -43,8 +41,10 @@ cover/
 # Sphinx docs
 docs/build
 
-# saved images
+# saved images and movies
 */notebooks/*.svg
+*.pdf
+*.gif
 
 # macOS
 .DS_Store

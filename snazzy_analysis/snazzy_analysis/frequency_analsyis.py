@@ -1,6 +1,7 @@
 import numpy as np
 import scipy.signal as spsig
-
+import pywt
+from scipy.integrate import trapezoid
 
 class FrequencyAnalysis:
     """
@@ -25,10 +26,12 @@ class FrequencyAnalysis:
         N = len(signal)
         freqs = np.fft.rfftfreq(N, 1 / fs)
         fft = np.fft.rfft(signal)
+        f1, f2 = 0.005 * freq_cutoff, freq_cutoff 
+        mask = np.clip((freqs - f1) / (f2 - f1), 0, 1)
         if low_pass:
-            mask = freqs < freq_cutoff
+            mask = 0.5 * (1 + np.cos(np.pi * mask))
         else:
-            mask = freqs > freq_cutoff
+            mask = 0.5 * (1 - np.cos(np.pi * mask))
         filtered_fft = fft * mask
         filtered_signal = np.fft.irfft(filtered_fft, n=N)
 
@@ -116,3 +119,25 @@ class FrequencyAnalysis:
         adjusted_lopass_dff = padded_lopass_dff[delay : delay + len(signal)]
 
         return adjusted_lopass_dff
+
+    @staticmethod
+    def calculate_cwt(time, dff, wavelet='cmor1.0-1.0', num_scales=150):
+        # input time is in minutes, but we need seconds
+        # defines scales
+        widths = np.geomspace(start=1,stop=256, num=num_scales) # logarithmic scales  (num is number of scales)
+        time_sec = np.multiply(time, 60) # convert time to seconds
+        sampling_period = np.diff(time_sec).mean()
+        cwtmatr, freqs = pywt.cwt(dff, widths, wavelet, sampling_period=sampling_period)
+        cwtmatr = np.abs(cwtmatr) # get magnitude
+        return freqs, cwtmatr
+
+    def calculate_psd(signal, fs=1/6, nperseg=256, freq_range=None, area_norm=False):
+        signal = np.asarray(signal, dtype=float)
+        f, psd = spsig.welch(signal, fs=fs, nperseg=nperseg, scaling="density",  detrend="linear")
+        if freq_range:
+            valid_freqs = (f > freq_range[0]) & (f < freq_range[1])
+            f = f[valid_freqs]
+            psd = psd[valid_freqs]
+        if area_norm:
+            psd = psd / trapezoid(psd,f)
+        return f, psd
