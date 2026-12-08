@@ -11,6 +11,11 @@ snazzy_processing/data/20240611/*
 !snazzy_processing/data/20240611/annotated
 !snazzy_processing/data/20240611/emb_sizes
 
+!snazzy_processing/data/20250206/
+snazzy_processing/data/20250206/*
+!snazzy_processing/data/20250206/annotated
+!snazzy_processing/data/20250206/emb_sizes
+
 # dir with output files
 */results/
 
