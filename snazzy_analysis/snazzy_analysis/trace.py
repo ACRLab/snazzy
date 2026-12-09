@@ -3,7 +3,10 @@ from enum import Enum
 
 import numpy as np
 import scipy.signal as spsig
+from scipy.integrate import trapezoid
 from scipy.stats import zscore
+from scipy.stats import median_abs_deviation
+
 
 from snazzy_analysis import Config, FrequencyAnalysis
 
@@ -56,23 +59,31 @@ class Trace:
     @peak_idxes.setter
     def peak_idxes(self, peak_idxes):
         self._peak_idxes = peak_idxes
+    
+    @property
+    def event_idxes(self):
+        return self.detect_events()
 
     @property
-    def peak_times(self):
-        if len(self.peak_idxes) == 0:
-            return []
-        return self.time[self.peak_idxes]
+    def mini_idxes(self):
+        return self.detect_minis(self.event_idxes, self.peak_idxes)
+
+    # ============================================================
+    # PROMINENCES.
+    # ============================================================
+    @property
+    def peak_proms(self):
+        peak_proms, _ = self.assign_prominences(self.peak_idxes, self.mini_idxes, min_base=0.01)
+        return peak_proms
 
     @property
-    def peak_intervals(self):
-        return np.diff(self.peak_times)
+    def mini_proms(self):
+        _, mini_proms = self.assign_prominences(self.peak_idxes, self.mini_idxes, min_base=0.01)
+        return mini_proms
 
-    @property
-    def peak_amplitudes(self):
-        if len(self.peak_idxes) == 0:
-            return []
-        return self.dff[self.peak_idxes]
-
+    # ============================================================
+    # BOUNDS INDICES.
+    # ============================================================
     @property
     def peak_bounds_indices(self):
         if "peak_width" in self.pd_params:
@@ -84,12 +95,80 @@ class Trace:
         return self._peak_bounds_indices
 
     @property
-    def peak_bounds_times(self):
-        return self.get_peak_bounds_times()
+    def mini_bounds_indices(self):
+        return self.detect_mini_widths()
 
+    # ============================================================
+    # TIMEPOINTS.
+    # ============================================================
+    @property
+    def peak_times(self):
+        if len(self.peak_idxes) == 0:
+            return []
+        return self.time[self.peak_idxes]
+
+    @property
+    def mini_times(self):
+        if len(self.mini_idxes) == 0:
+            return []
+        return self.time[self.mini_idxes]
+
+    # ============================================================
+    # BOUNDS TIMES.
+    # ============================================================
+    @property
+    def peak_bounds_times(self):
+        return self.get_bounds_times(self.peak_bounds_indices)
+
+    @property
+    def mini_bounds_times(self):
+        return self.get_bounds_times(self.mini_bounds_indices)
+
+    # ============================================================
+    # DURATIONS.
+    # ============================================================
     @property
     def peak_durations(self):
         return [end - start for (start, end) in self.peak_bounds_times]
+
+    @property
+    def mini_durations(self):
+        return [end - start for (start, end) in self.mini_bounds_times]
+
+    # ============================================================
+    # AUCs.
+    # ============================================================
+    @property
+    def peak_aucs(self):
+        return self.get_aucs_from_bounds_and_proms(self.peak_bounds_indices, self.peak_idxes, self.peak_proms)
+
+    @property
+    def mini_aucs(self):
+        return self.get_aucs_from_bounds_and_proms(self.mini_bounds_indices, self.mini_idxes, self.mini_proms)
+
+    # ============================================================
+    # SKEWS.
+    # ============================================================
+    @property
+    def peak_skews(self):
+        return self.get_skews_from_bounds(self.peak_bounds_indices)
+
+    @property
+    def mini_skews(self):
+        return self.get_skews_from_bounds(self.mini_bounds_indices)
+
+    # ============================================================
+    # OTHER.
+    # ============================================================
+    @property
+    def peak_intervals(self):
+        return np.diff(self.peak_times)
+
+    @property
+    def peak_amplitudes(self):
+        if len(self.peak_idxes) == 0:
+            return []
+        return self.dff[self.peak_idxes]
 
     @property
     def peak_rise_times(self):
@@ -108,20 +187,8 @@ class Trace:
         return end_times - self.peak_times
 
     @property
-    def peak_aucs(self):
-        return self.get_peak_aucs_from_bounds()
-
-    @property
     def rms(self):
         return np.sqrt(np.mean((self.dff[: self.trim_idx]) ** 2))
-
-    def get_all_peak_idxes(self):
-        if self._peak_idxes is None:
-            if "freq" in self.pd_params:
-                self.detect_peaks(self.pd_params["freq"])
-            else:
-                self.detect_peaks()
-        return self._peak_idxes
 
     def compute_dff(self):
         """Compute dff for the ratiometric active channel signal."""
@@ -186,6 +253,35 @@ class Trace:
         time_processed = np.arange(0, final_timepoint, acq_period / 60)
 
         return time_processed, dff_processed
+
+    def align_time_to_onset(self, time_in_sec, onset_pad=300):
+        time_in_sec = np.array(time_in_sec)
+        # find new onset
+        if self.peak_bounds_indices is not None and len(self.peak_bounds_indices) > 0:
+            onset = self.peak_bounds_indices[0][0]
+        else:
+            onset = 0
+        offset = self.time[onset]
+        return time_in_sec - offset
+
+    def get_bursts_only(self):
+        time = self.time
+        dff = self.dff
+        burst_bounds = self.peak_bounds_times
+        burst_indices = [
+            (
+                np.searchsorted(time, start, side="left"),
+                np.searchsorted(time, stop, side="right"),
+            )
+            for start, stop in burst_bounds
+        ]
+        dff = np.array(dff)
+
+        mask = np.zeros(len(dff), dtype=bool)
+        for start, stop in burst_indices:
+            mask[start:stop] = True
+
+        return dff[mask]
 
     def compute_ratiom_gcamp(self):
         """Computes the ratiometric GCaMP signal by dividing the raw GCaMP
@@ -366,6 +462,12 @@ class Trace:
                 sorted(list(set(filtered_peaks + to_add))), dtype=np.int64
             )
 
+    def detect_events(self, height=0.05, prominence=0.08):
+        dff = self.dff.copy()
+        dff = dff[:self.trim_idx]
+        event_idxs, _ = spsig.find_peaks(dff, height=height, prominence=prominence)
+        return event_idxs
+
     def detect_peaks(self, freq=0.0025):
         self._peak_idxes, filtered_dff = self.calculate_peaks(freq_cutoff=freq)
         self.filtered_dff = filtered_dff
@@ -544,32 +646,47 @@ class Trace:
 
         return np.array(list(peaks_to_bounds.values()))
 
-    def get_peak_bounds_times(self):
+    def get_bounds_times(self, bounds_indices):
         """Returns times at peak boundaries as a 2D nparray of shape (N, 2),
         where the inner dim represents [start_time, end_time] and N is the
         number of peaks."""
         try:
-            start_idxs = self.peak_bounds_indices[:, 0]
-            end_idxs = self.peak_bounds_indices[:, 1]
+            start_idxs = bounds_indices[:, 0]
+            end_idxs = bounds_indices[:, 1]
         except IndexError:
             return np.array([])
 
         bound_times = np.vstack((self.time[start_idxs], self.time[end_idxs])).T
         return bound_times
 
-    def get_peak_slices_from_bounds(self):
+    def get_slices_from_bounds(self, bounds_indices):
         dff = self.dff[: self.trim_idx]
-        peak_bounds = self.peak_bounds_indices
-        peak_slices = [dff[x[0] : x[1]] for x in peak_bounds]
-        time_slices = [self.time[x[0] : x[1]] for x in peak_bounds]
-        return list(zip(peak_slices, time_slices))
+        idx_slices = [dff[x[0] : x[1]] for x in bounds_indices]
+        time_slices = [self.time[x[0] : x[1]] for x in bounds_indices]
+        return list(zip(idx_slices, time_slices))
 
-    def get_peak_aucs_from_bounds(self):
-        peak_time_slices = self.get_peak_slices_from_bounds()
-        peak_aucs = np.asarray(
-            [np.trapezoid(pslice, tslice) for pslice, tslice in peak_time_slices]
+    def get_proms_slices_from_bounds(self, bounds_indices, idxes, proms):
+        dff = self.dff[: self.trim_idx]
+        idx_slices = [
+            dff[x[0]:x[1]] - (dff[p] - prom)
+            for x, p, prom in zip(bounds_indices, idxes, proms)
+        ]
+        time_slices = [self.time[x[0] : x[1]] for x in bounds_indices]
+        return list(zip(idx_slices, time_slices))
+
+    def get_aucs_from_bounds(self, bounds_indices):
+        time_slices = self.get_slices_from_bounds(bounds_indices)
+        aucs = np.asarray(
+            [np.trapezoid(pslice, tslice) for pslice, tslice in time_slices]
         )
-        return peak_aucs
+        return aucs
+
+    def get_aucs_from_bounds_and_proms(self, bounds_indices, idxes, proms):
+        time_slices = self.get_proms_slices_from_bounds(bounds_indices, idxes, proms)
+        aucs = np.asarray(
+            [np.trapezoid(pslice, tslice) for pslice, tslice in time_slices]
+        )
+        return aucs
 
     def compute_local_peaks(self, height=0.02, prominence=0.01):
         """Returns local peaks that happen within an episode."""
@@ -585,3 +702,159 @@ class Trace:
             )
             local_peaks.append(len(peak_indices))
         return local_peaks
+
+    def calculate_activity_density_ratio(self):
+        time = self.time
+        dff = self.dff
+        burst_bounds = self.peak_bounds_indices
+
+        burst_densities = []
+        interval_densities = []
+        for i in range(len(burst_bounds) - 1):  # excludes last burst
+            start_bound, end_bound = burst_bounds[i][0], burst_bounds[i][1]
+            next_start_bound = burst_bounds[i + 1][0]
+
+            burst = slice(start_bound, end_bound + 1)
+            interval = slice(end_bound, next_start_bound)
+
+            burst_duration = time[end_bound + 1] - time[start_bound]
+            interval_duration = time[next_start_bound] - time[end_bound]
+
+            # dff x burst
+            burst_auc = trapezoid(dff[burst], time[burst])
+            burst_density = burst_auc / burst_duration
+
+            # dff x interval
+            interval_auc = trapezoid(dff[interval], time[interval])
+            interval_density = interval_auc / interval_duration
+
+            burst_densities.append(burst_density)
+            interval_densities.append(interval_density)
+
+        burst_densities = np.array(burst_densities)
+        interval_densities = np.array(interval_densities)
+        return burst_densities, interval_densities
+
+    def detect_minis(self, event_idxes, peak_idxes, peak_win=5):
+        """Minis are all events that are not a burst."""
+        mini_idxes = [
+        e for e in event_idxes
+        if (peak_idxes[0] < e # must be after first burst
+            and not np.any(np.abs(peak_idxes - e) <= peak_win)) # and peak_win samples away from burst idx
+        ]
+        return mini_idxes
+
+    def calculate_left_prominences(self, dff, events, min_base=0.01):
+        _, left_bases, right_bases = spsig.peak_prominences(dff, events)
+        left_prominences = [dff[e] - np.max([dff[lb], min_base]) for e, lb in zip(events, left_bases)]
+        return np.array(left_prominences), np.array(left_bases), np.array(right_bases)
+
+    def calculate_regular_prominences(self, dff, events, min_base=0.01):
+        _, left_bases, right_bases = spsig.peak_prominences(dff, events)
+        new_prom = dff[events] - np.maximum(
+            np.maximum(dff[left_bases], dff[right_bases]),
+            min_base
+        )
+        return np.array(new_prom), np.array(left_bases), np.array(right_bases)
+
+    def assign_prominences(self, peak_idxes, mini_idxes, min_base=0.01):
+        dff = self.dff.copy()
+        dff = dff[:self.trim_idx]
+
+        peak_proms, peak_left, peak_right = self.calculate_left_prominences(dff, peak_idxes, min_base=min_base)
+        mini_proms, mini_left, mini_right = self.calculate_regular_prominences(dff, mini_idxes, min_base=min_base)
+
+        peaks = np.concatenate([peak_idxes, mini_idxes])
+        prom = np.concatenate([peak_proms, mini_proms])
+        lb = np.concatenate([peak_left, mini_left])
+        rb = np.concatenate([peak_right, mini_right])
+
+        order = np.argsort(peaks)
+        peaks, prom, rb = (arr[order] for arr in (peaks, prom, rb))
+
+        new_prom = prom.copy()
+
+        if len(peaks) == 0:
+            bases = []
+        else:
+            bases = dff[peaks] - prom
+
+        for i in range(1, len(peaks)):
+            for j in range(i):
+                same_base = np.isclose(bases[i], bases[j], atol=0.001, rtol=0)
+                no_baseline = np.all(dff[peaks[j]:peaks[i]] >= min_base)
+
+                if same_base and no_baseline:
+                    if rb[i-1] < peaks[i]:
+                        new_prom[i] = dff[peaks[i]] - max(
+                            dff[rb[i-1]], dff[lb[i]], min_base
+                        )
+                    break
+
+        inverse = np.argsort(order)
+        new_prom_peak, new_prom_mini = np.split(new_prom[inverse], [len(peak_idxes)])
+
+        # changed = ~np.isclose(prom, new_prom)
+        # changed_prom_peaks = peaks[changed]
+        # for i in np.where(~np.isclose(prom, new_prom))[0]:
+        #     print(f"Peak {time[peaks[i]]}: {prom[i]:.3f} → {new_prom[i]:.3f}")
+
+        return new_prom_peak, new_prom_mini
+
+    def calculate_boundless_widths(self, dff, events, prominences, rel_height=0.98, floor=0.01):
+        left_limits = [([i for i in range(e) if dff[i] <= floor] or [0])[-1] for e in events]
+        left_limits = np.array(left_limits)
+        right_limits = [([i for i in range(e+1, len(dff)) if dff[i] <= floor] or [len(dff)-1])[0] for e in events]
+        right_limits = np.array(right_limits)
+
+        _, _, left_ips, right_ips = spsig.peak_widths(
+            dff, events, rel_height=rel_height, prominence_data=(prominences, left_limits, right_limits)
+        )
+        widths = np.round(right_ips - left_ips).astype(int)
+        starts = [np.floor(li).astype(int) for li in left_ips]
+        ends = [np.ceil(si).astype(int) for si in right_ips]
+        return widths, starts, ends, left_limits, right_limits
+
+    def detect_mini_widths(self):
+        dff = self.dff.copy()
+        dff = dff[:self.trim_idx]
+
+        _, peak_starts, peak_ends, _, _ = self.calculate_boundless_widths(dff, self.peak_idxes, self.peak_proms)
+        _, mini_starts, mini_ends, _, _  = self.calculate_boundless_widths(dff, self.mini_idxes, self.mini_proms)
+
+        # the peak starts/ends could be used to replace current bounds
+        mini_bounds_indices = [(s, e) for s,e in zip(mini_starts, mini_ends)]
+        return np.asarray(mini_bounds_indices)
+
+    def calculate_temporal_skew(self, segment, baseline=0):
+        y = np.asarray(segment, dtype=float)
+        t = np.arange(len(y))
+
+        w = np.maximum(y - baseline, 0) # signal must be positive
+
+        mu = np.average(t, weights=w) # average time weighted by signal amp
+        var = np.average((t - mu)**2, weights=w) # 
+
+        return np.average((t - mu)**3, weights=w) / var**1.5
+
+    def get_skews_from_bounds(self, bounds_idxes):
+        dff = self.dff.copy()
+        dff = dff[:self.trim_idx]
+
+        ts = [self.calculate_temporal_skew(dff[s:e]) for s, e in bounds_idxes]
+        return np.array(ts)
+
+    def get_SNR(self, bounds_indices):
+        dff = self.dff.copy()
+        dff = dff[:self.trim_idx]
+        starts = [s for s, _ in bounds_indices]
+        ends = [e for _, e in bounds_indices]
+        dur = [len(dff[s:e]) for s,e in zip(starts, ends)]
+        event_med = [np.median(dff[s:e]) for s,e in zip(starts, ends)]
+        before = [dff[max(0, s-d-1):s-1] for s,d in zip(starts, dur)]
+        after = [dff[e+1:min(e+d+1, len(dff))] for e,d in zip(ends, dur)]
+        surround = [np.concat([b, a]) for b,a in zip(before, after)]
+        surround_med = [np.median(s) for s in surround]
+        surround_mad = [median_abs_deviation(s) for s in surround]
+        snr = [(e_med - s_med)/s_mad for e_med, s_med, s_mad in zip(event_med, surround_med, surround_mad)]
+        return np.array(snr), np.array(event_med), np.array(surround_med), np.array(surround_mad)
