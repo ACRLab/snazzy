@@ -8,7 +8,7 @@ from scipy.stats import zscore
 from scipy.stats import median_abs_deviation
 
 
-from snazzy_analysis import Config, FrequencyAnalysis
+from snazzy_analysis import Config, FrequencyAnalysis, utils
 
 
 class BaselineStrategies(Enum):
@@ -306,8 +306,11 @@ class Trace:
     def reflect_edges(self, signal, window_size=160):
         """Reflects edges so we can fit windows of size window_size for the
         entire signal."""
+        signal = np.asarray(signal)
         half = window_size // 2
-        return np.concatenate((signal[:half], signal, signal[-half:]))
+        if half == 0:
+            return signal.copy()
+        return np.pad(signal, pad_width=half, mode="reflect")
 
     @staticmethod
     def average_n_lowest_window(arr, window_size, n_lowest):
@@ -366,39 +369,29 @@ class Trace:
 
         This assumes that bouts are sparse. To handle edges, both edges are reflected.
         """
+        signal = np.asarray(signal)
         expanded_signal = self.reflect_edges(signal, window_size)
 
-        baseline = np.zeros_like(signal)
+        baseline = np.zeros_like(signal, dtype=float)
         rng = np.min(signal), np.max(signal)
-        counts, bins = np.histogram(
+        _, bins = np.histogram(
             expanded_signal[:window_size], bins=n_bins, range=rng
         )
 
         window = expanded_signal[:window_size]
-        mode_bin_idx = np.argmax(counts)
-        mode_bin_mask = np.logical_and(
-            window > bins[mode_bin_idx], window <= bins[mode_bin_idx + 1]
-        )
-        baseline[0] = np.mean(window[mode_bin_mask])
+        counts = np.bincount(utils.bin_indices(bins, window), minlength=n_bins)
 
-        for i in range(1, len(signal)):
+        for i in range(len(signal)):
             window = expanded_signal[i : i + window_size]
-            out_point = expanded_signal[i - 1]
-            in_point = expanded_signal[i + window_size - 1]
-
-            out_bin = np.searchsorted(bins, out_point, side="right") - 1
-            in_bin = np.searchsorted(bins, in_point, side="left") - 1
-
-            if 0 <= out_bin < len(counts):
-                counts[out_bin] -= 1
-            if 0 <= in_bin < len(counts):
-                counts[in_bin] += 1
-
+            window_bins = utils.bin_indices(bins, window)
             mode_bin_idx = np.argmax(counts)
-            mode_bin_mask = np.logical_and(
-                window > bins[mode_bin_idx], window <= bins[mode_bin_idx + 1]
-            )
-            baseline[i] = np.mean(window[mode_bin_mask])
+            baseline[i] = np.mean(window[window_bins == mode_bin_idx])
+
+            if i < len(signal) - 1:
+                out_bin = utils.bin_indices(bins, expanded_signal[i])
+                in_bin = utils.bin_indices(bins, expanded_signal[i + window_size])
+                counts[out_bin] -= 1
+                counts[in_bin] += 1
 
         return baseline
 
