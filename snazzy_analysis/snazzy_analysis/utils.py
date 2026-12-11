@@ -7,6 +7,21 @@ def split_in_bins(arr: np.ndarray, bins: int):
     return np.digitize(arr, bins)
 
 
+def bin_indices(bins: np.ndarray, values: np.ndarray):
+    """Calculate the bin indices each value would fit in.
+
+    Match `np.histogram`: internal edges belong to the bin on their
+    right, while the final edge belongs to the last bin.
+    """
+    n_bins = len(bins) - 1
+    return np.clip(
+        np.searchsorted(bins, values, side="right") - 1,
+        0,
+        n_bins - 1,
+    )
+
+
+
 def emb_id(emb: Path | str) -> int:
     """Retun the number that identifies a given embryos.
 

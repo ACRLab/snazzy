@@ -68,6 +68,18 @@ def test_baseline_with_average_n_values():
     assert np.allclose(baseline, expected)
 
 
+def test_compute_baseline_uses_consistent_bin_edges():
+    trace = Trace.__new__(Trace)
+    signal = np.array([1.0, 1.0, 0.5, 1.0, 2.0, 0.0])
+
+    baseline = trace.compute_baseline(signal, window_size=3, n_bins=2)
+
+    # The initial window has no maximum value; 2.0 enters later as the window
+    # slides. With bins [0, 1) and [1, 2], it must stay in the final bin.
+    expected = np.array([1.0, 1.0, 1.0, 1.5, 1.5, 2.0])
+    assert np.allclose(baseline, expected)
+
+
 def test_use_manual_trim_idx_if_present(config: Config, activity):
     expected_trim_idx = 2000
     config.update_params({"embryos": {"emb1": {"manual_trim_idx": expected_trim_idx}}})
