@@ -4,7 +4,15 @@ import numpy as np
 import seaborn as sns
 from matplotlib.ticker import LogLocator
 
-from snazzy_analysis import FrequencyAnalysis, trace_phases
+from snazzy_analysis import FrequencyAnalysis
+
+
+def _set_optional_limits(ax, xmin=None, xmax=None, ymin=None, ymax=None):
+    """Set only the axis bounds explicitly supplied by the caller."""
+    if xmin is not None or xmax is not None:
+        ax.set_xlim(left=xmin, right=xmax)
+    if ymin is not None or ymax is not None:
+        ax.set_ylim(bottom=ymin, top=ymax)
 
 
 def set_darkbg(dark):
@@ -75,11 +83,11 @@ def plot_trace_with_overlay(
     overlay,
     rc,
     color=None,
-    xmin=0,
-    xmax=360,
+    xmin=None,
+    xmax=None,
     xinterval=60,
-    ymin=-0.1,
-    ymax=1,
+    ymin=None,
+    ymax=None,
     yinterval=1,
 ):
     with plt.rc_context(rc):
@@ -91,16 +99,25 @@ def plot_trace_with_overlay(
         plt.plot(time, overlay, color="orange")
 
         plt.xlabel("Time (mins)")
-        plt.xlim(xmin, xmax)
-        minute_ticks = np.arange(xmin, xmax + xinterval, xinterval, int)
-        plt.xticks(minute_ticks, minute_ticks)
+        ax = plt.gca()
+        _set_optional_limits(ax, xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
+        left, right = ax.get_xlim()
+        x_limits = (left, right)
+        if xinterval is not None:
+            minute_ticks = np.arange(
+                np.ceil(left / xinterval) * xinterval,
+                right + np.finfo(float).eps,
+                xinterval,
+                dtype=int,
+            )
+            ax.set_xticks(minute_ticks, minute_ticks)
+            ax.set_xlim(x_limits)
 
         plt.ylabel("ΔF/F")
-        plt.ylim(ymin, ymax)
-        if abs(ymin - round(ymin)) < 0.2:
-            ymin = round(ymin)
-        dff_ticks = np.arange(ymin, ymax + yinterval, yinterval)
-        plt.yticks(dff_ticks, dff_ticks)
+        if ymin is not None and ymax is not None and abs(ymin - round(ymin)) < 0.2:
+            rounded_ymin = round(ymin)
+            dff_ticks = np.arange(rounded_ymin, ymax + yinterval, yinterval)
+            ax.set_yticks(dff_ticks, dff_ticks)
         fig.tight_layout()
         plt.show()
 
@@ -111,11 +128,11 @@ def plot_trace(
     dff,
     rc,
     color=None,
-    xmin=0,
-    xmax=360,
+    xmin=None,
+    xmax=None,
     xinterval=None,
-    ymin=-0.1,
-    ymax=1,
+    ymin=None,
+    ymax=None,
     yinterval=1,
     ypad=15,
     bursts=False, 
@@ -133,70 +150,36 @@ def plot_trace(
 
         # x axis
         plt.xlabel("Time (min)")
-        plt.xlim(xmin, xmax+ypad)
-        if xinterval is None:
-            plt.xticks([xmin,xmax], [xmin,xmax])
-        else:
-            minute_ticks = np.arange(0, xmax + xinterval, xinterval, int)
-            plt.xticks(minute_ticks, minute_ticks)
-
-        # draw the x axis line
-        plt.plot(
-            [xmin, xmax],
-            [-0.1, -0.1],
-            color="black",
-            linewidth=10,
-            solid_capstyle="butt",
-        )
+        ax = plt.gca()
+        _set_optional_limits(ax, xmin=xmin, xmax=xmax)
+        if xinterval is not None:
+            left, right = ax.get_xlim()
+            x_limits = (left, right)
+            minute_ticks = np.arange(
+                np.ceil(left / xinterval) * xinterval,
+                right + np.finfo(float).eps,
+                xinterval,
+                dtype=int,
+            )
+            ax.set_xticks(minute_ticks, minute_ticks)
+            ax.set_xlim(x_limits)
 
         # y axis
         plt.ylabel("ΔF/F", verticalalignment='baseline')
-        plt.ylim(ymin, ymax)
-        dff_ticks = [0.0, yinterval]
-        plt.yticks(dff_ticks, dff_ticks)
+        _set_optional_limits(ax, ymin=ymin, ymax=ymax)
+        if ymin is not None and ymax is not None:
+            dff_ticks = [0.0, yinterval]
+            ax.set_yticks(dff_ticks, dff_ticks)
         plt.gcf().axes[0].yaxis.set_label_position("right") 
 
-        # draw the yaxis line 
-        plt.plot(
-            [xmax+ypad, xmax+ypad],
-            [0, yinterval],
-            color="black",
-            linewidth=10,
-            solid_capstyle="butt",
-        )
-
         trace = emb.trace
-        mask = (time >= xmin) & (time <= xmax)
-
-        ymax = np.nanmax(dff[mask].astype(float))
         if bursts:
-            peaks = time[trace.peak_idxes]
-            peaks = [p for p in peaks if p < xmax]
             peak_bounds = trace.peak_bounds_indices
             for s, e in peak_bounds:
                 plt.fill_between(time[s:e], np.full_like(time[s:e], 0), dff[s:e], color="black", alpha=0.25)
-            # plt.plot(peaks, np.full(len(peaks), ymax+0.15), "o", color="black", alpha=0.5)
             plt.scatter(time[trace.peak_idxes], dff[trace.peak_idxes], color="black", s=100)
         if minibursts:
-            l_peaks = time[trace.localpeak_idxes]
-            l_peaks = [lp for lp in l_peaks if lp < xmax]
-            # plt.plot(l_peaks, np.full(len(l_peaks), ymax+0.15), "o", color="red", alpha=0.5)
             plt.scatter(time[trace.localpeak_idxes], dff[trace.localpeak_idxes], color="red", s=100)
-        if transition:
-            all_peaks = trace.get_all_peak_idxes()
-            tp = trace_phases.TracePhases(trace)
-            features = tp.phase1_features(hf_cutoff=0.01)
-            dm = tp.dist_matrix(features)
-            thres = tp.feature_thres(dm, num_classes=2)
-            change_index = tp.segment_distance_matrix_forward(dm, thres)
-            # plot the mid point between last phase 1 point and first phase 2 point
-            try:
-                boundary = (all_peaks[change_index] + all_peaks[change_index + 1]) // 2
-            except IndexError:
-                print("Could not determine phase 2 start")
-                return
-            boundary = time[boundary]
-            plt.axvline(boundary, color="black", linewidth=10, alpha=0.35, linestyle="--")
         fig.tight_layout()
 
         if save:
@@ -211,10 +194,10 @@ def plot_spec(
     mymap,
     rc,
     display_colorbar=True,
-    xmin=0,
-    xmax=360,
-    ymin=0,
-    ymax=0.03,
+    xmin=None,
+    xmax=None,
+    ymin=None,
+    ymax=None,
     vmax=None,
     vmin=None,
 ):
@@ -239,18 +222,25 @@ def plot_spec(
         # x axis
         plt.xlabel("Time (mins)", y=-0.25, labelpad=20)
         # set limits (seconds)
-        plt.xlim(xmin * 60, xmax * 60)  # seconds
-        left_lim = plt.xlim()[0] / 60
-        right_lim = plt.xlim()[1] / 60
+        ax = plt.gca()
+        _set_optional_limits(
+            ax,
+            xmin=None if xmin is None else xmin * 60,
+            xmax=None if xmax is None else xmax * 60,
+            ymin=ymin,
+            ymax=ymax,
+        )  # time limits are supplied in minutes; plotted time is in seconds
+        left_lim, right_lim = np.array(ax.get_xlim()) / 60
+        x_limits = ax.get_xlim()
         # convert seconds to minutes for labels
         increment = 60
         minute_ticks = np.arange(left_lim, right_lim + increment, increment)
         second_ticks = [x * 60 for x in minute_ticks]
         plt.xticks(second_ticks, minute_ticks)
+        ax.set_xlim(x_limits)
 
         # y axis
         plt.ylabel("Frequency (mHz)", labelpad=20)
-        plt.ylim(ymin, ymax)
         locs, _ = plt.yticks()
         plt.yticks(locs, [int(x * 1000) for x in locs])  # Hz to mHz
 
@@ -271,8 +261,10 @@ def plot_scalogram(
     mymap,
     rc,
     display_colorbar=True,
-    xmin=0,
-    xmax=360,
+    xmin=None,
+    xmax=None,
+    ymin=None,
+    ymax=None,
     xinterval=60,
     vmax=None,
     vmin=None,
@@ -292,32 +284,38 @@ def plot_scalogram(
 
         # x axis
         plt.xlabel("Time (mins)")
-        minute_ticks = np.arange(0, xmax + xinterval, xinterval, int)
-        plt.xticks(minute_ticks, minute_ticks)
-        plt.xlim(xmin, xmax)
+        ax_freq = plt.gca()
+        _set_optional_limits(ax_freq, xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
+        left, right = ax_freq.get_xlim()
+        minute_ticks = np.arange(
+            np.ceil(left / xinterval) * xinterval,
+            right + np.finfo(float).eps,
+            xinterval,
+            dtype=int,
+        )
+        ax_freq.set_xticks(minute_ticks, minute_ticks)
+        ax_freq.set_xlim(left, right)
 
         # y axis
-        ax_freq = plt.gca()
         ax_period = ax_freq.twinx()
         ax_freq.set_yscale("log")
         ax_freq.set_ylabel("Frequency (mHz)", labelpad=25)
-        ax_freq.set_ylim(0.001, 0.1)
-        y_ticks = [0.001, 0.01, 0.1]
-        # y_ticks = [0.001, 0.005, 0.01, 0.05, 0.1]
-        ax_freq.set_yticks(y_ticks)
-        ax_freq.set_yticklabels([f"{hz_to_mhz(t)} " for t in y_ticks])
+        freq_limits = ax_freq.get_ylim()
+        freq_locator = LogLocator(base=10)
+        y_ticks = freq_locator.tick_values(*sorted(freq_limits))
+        y_ticks = [tick for tick in y_ticks if min(freq_limits) <= tick <= max(freq_limits)]
+        # Keep decade ticks within the automatically selected or caller-supplied range.
+        ax_freq.set_yticks(y_ticks, [f"{hz_to_mhz(t)} " for t in y_ticks])
         for label in ax_freq.get_yticklabels():
             label.set_verticalalignment('top')
-        ax_freq.yaxis.set_major_locator(LogLocator(base=10))
 
         ax_period.set_ylabel("Period (min:s)", rotation=270, labelpad=35)
-        ax_period.set_ylim(0.00065, 0.1)
+        ax_period.set_ylim(freq_limits)
         ax_period.set_yscale("log")
-        ax_period.set_yticks(y_ticks)
-        ax_period.set_yticklabels([f"  {fmt_period(t)}" for t in y_ticks])
+        ax_period.set_yticks(y_ticks, [f"  {fmt_period(t)}" for t in y_ticks])
+        ax_period.set_ylim(freq_limits)
         for label in ax_period.get_yticklabels():
             label.set_verticalalignment('top')
-        ax_period.yaxis.set_major_locator(LogLocator(base=10))
 
         # colorbar
         if display_colorbar:
@@ -340,7 +338,7 @@ def hz_to_mhz(f):
 
 
 def plot_traces(
-    embryos, rc, title=None, color=None, xmin=0, xmax=360, ymin=-0.1, ymax=1, bursts=False, minibursts=False
+    embryos, rc, title=None, color=None, xmin=None, xmax=None, ymin=None, ymax=None, bursts=False, minibursts=False
 ):
     with plt.rc_context(rc):
         if color is None:
@@ -373,18 +371,21 @@ def plot_traces(
 
             # x axis
             ax.set_xlabel("Time (mins)")
-            ax.set_xlim(xmin, xmax+30)
-            aligned_minute_ticks = np.arange(xmin + 30, xmax + 30+ 60, 60, int)
-            minute_ticks = np.arange(xmin, xmax + 60, 60, int)
-            ax.set_xticks(aligned_minute_ticks, minute_ticks)
+            _set_optional_limits(ax, xmin=xmin, xmax=xmax)
+            left, right = ax.get_xlim()
+            x_limits = (left, right)
+            minute_ticks = np.arange(np.floor(left / 60) * 60, right + 60, 60, dtype=int)
+            ax.set_xticks(minute_ticks + 30, minute_ticks)
+            ax.set_xlim(x_limits)
             fig.tight_layout()
 
             # y axis
             ax.set_ylabel("ΔF/F")
-            ax.set_ylim(ymin, ymax)
-            increment = 0.5
-            dff_ticks = np.arange(0, ymax + increment, increment)
-            ax.set_yticks(dff_ticks, dff_ticks)
+            _set_optional_limits(ax, ymin=ymin, ymax=ymax)
+            if ymin is not None and ymax is not None:
+                increment = 0.5
+                dff_ticks = np.arange(0, ymax + increment, increment)
+                ax.set_yticks(dff_ticks, dff_ticks)
 
             # label
             label.axis("off")
@@ -417,10 +418,10 @@ def plot_specs(
     rc,
     title=None,
     display_colorbar=True,
-    xmin=0,
-    xmax=360,
-    ymin=0,
-    ymax=0.03,
+    xmin=None,
+    xmax=None,
+    ymin=None,
+    ymax=None,
     vmax=None,
     vmin=None,
 ):
@@ -468,7 +469,11 @@ def plot_specs(
             # x axis
             ax.set_xlabel("Time (mins)", y=-0.25, labelpad=20)
             # set limits (seconds)
-            ax.set_xlim(xmin * 60, xmax * 60)  # seconds
+            _set_optional_limits(
+                ax,
+                xmin=None if xmin is None else xmin * 60,
+                xmax=None if xmax is None else xmax * 60,
+            )  # time limits are supplied in minutes; plotted time is in seconds
             left_lim = ax.get_xlim()[0] / 60
             right_lim = ax.get_xlim()[1] / 60
             # convert seconds to minutes for labels
@@ -476,10 +481,11 @@ def plot_specs(
             minute_ticks = np.arange(left_lim, right_lim + increment, increment)
             second_ticks = [x * 60 for x in minute_ticks]
             ax.set_xticks(second_ticks, minute_ticks)
+            ax.set_xlim(left_lim * 60, right_lim * 60)
 
             # y axis
             ax.set_ylabel("Frequency (mHz)", labelpad=20)
-            ax.set_ylim(ymin, ymax)
+            _set_optional_limits(ax, ymin=ymin, ymax=ymax)
             locs = ax.get_yticks()
             ax.set_yticks(locs, [int(x * 1000) for x in locs])  # Hz to mHz
 
@@ -514,8 +520,8 @@ def plot_pointplot(
     linestyle=None,
     xlabels=None,
     errorbar="sd",
-    ymin=0,
-    ymax=1,
+    ymin=None,
+    ymax=None,
     yinterval=0.1,
     palette=None,
     save=False,
@@ -527,28 +533,17 @@ def plot_pointplot(
         sns.pointplot(
             data=dataframe, x=x, y=y, hue=category, linestyle=linestyle, ax=ax, errorbar=errorbar, palette=palette, legend=True, err_kws={"color": "black", "linewidth": 2}
         )
-        # sns.stripplot(
-        #     data=dataframe, x=x, y=y, hue=category, ax=ax
-        # )
-        # legend = ax.get_legend()
-        # if legend is not None:
-        #     sns.move_legend(
-        #         ax,
-        #         "lower center",
-        #         bbox_to_anchor=(0.5, 1.1),
-        #         ncol=3,
-        #         title=None,
-        #         frameon=False,
-        #     )
+
         ax.set_xlabel(x)
         ax.set_ylabel(y)
         if xlabels is not None:
             ax.set_xticks(ticks=list(range(len(xlabels))), labels=xlabels)
         plt.xticks(rotation=45)
-        plt.ylim(ymin, ymax)
-        dff_ticks = np.arange(ymin, ymax + yinterval, yinterval)
-        dff_ticks = [tick for tick in dff_ticks]
-        plt.yticks(dff_ticks, dff_ticks)
+        _set_optional_limits(ax, ymin=ymin, ymax=ymax)
+        if ymin is not None and ymax is not None:
+            dff_ticks = np.arange(ymin, ymax + yinterval, yinterval)
+            dff_ticks = [tick for tick in dff_ticks]
+            ax.set_yticks(dff_ticks, dff_ticks)
 
         plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
         fig.tight_layout(pad=0)
