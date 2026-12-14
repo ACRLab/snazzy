@@ -763,7 +763,7 @@ class Trace:
         rb = np.concatenate([peak_right, mini_right])
 
         order = np.argsort(peaks)
-        peaks, prom, rb = (arr[order] for arr in (peaks, prom, rb))
+        peaks, prom, lb, rb = (arr[order] for arr in (peaks, prom, lb, rb))
 
         new_prom = prom.copy()
 
