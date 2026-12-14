@@ -708,20 +708,21 @@ class Trace:
             next_start_bound = burst_bounds[i + 1][0]
 
             burst = slice(start_bound, end_bound + 1)
-            interval = slice(end_bound, next_start_bound)
-
-            burst_duration = time[end_bound + 1] - time[start_bound]
-            interval_duration = time[next_start_bound] - time[end_bound]
+            burst_duration = time[end_bound] - time[start_bound]
 
             # dff x burst
             burst_auc = trapezoid(dff[burst], time[burst])
             burst_density = burst_auc / burst_duration
 
+            burst_densities.append(burst_density)
+
             # dff x interval
+            interval = slice(end_bound, next_start_bound + 1)
+            interval_duration = time[next_start_bound] - time[end_bound]
+
             interval_auc = trapezoid(dff[interval], time[interval])
             interval_density = interval_auc / interval_duration
 
-            burst_densities.append(burst_density)
             interval_densities.append(interval_density)
 
         burst_densities = np.array(burst_densities)
@@ -730,12 +731,20 @@ class Trace:
 
     def detect_minis(self, event_idxes, peak_idxes, peak_win=5):
         """Minis are all events that are not a burst."""
+        peak_idxes = np.asarray(peak_idxes)
+        if peak_idxes.size == 0:
+            return np.array([], dtype=np.int64)
+
+        first_peak = np.min(peak_idxes)
         mini_idxes = [
-        e for e in event_idxes
-        if (peak_idxes[0] < e # must be after first burst
-            and not np.any(np.abs(peak_idxes - e) <= peak_win)) # and peak_win samples away from burst idx
+            e
+            for e in event_idxes
+            if (
+                first_peak < e
+                and not np.any(np.abs(peak_idxes - e) <= peak_win)
+            )
         ]
-        return mini_idxes
+        return np.array(mini_idxes, dtype=np.int64)
 
     def calculate_left_prominences(self, dff, events, min_base=0.01):
         _, left_bases, right_bases = spsig.peak_prominences(dff, events)
