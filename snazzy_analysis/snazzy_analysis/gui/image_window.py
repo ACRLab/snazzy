@@ -82,11 +82,12 @@ class ImageSequenceViewer(QWidget):
         embs_path = self.directory.joinpath("embs")
         # NOTE: this expects the same naming convention for cropping the raw
         # image as in snazzy_processing
-        file_names = sorted(
+        available_files = sorted(
             [f for f in embs_path.iterdir() if "-ch1.tif" in f.name],
             key=lambda f: int(f.name.split('-')[0][3:]),
         )
-        self.combo_box.addItems(file_names)
+        self.file_name_to_paths = {f.name: f for f in available_files}
+        self.combo_box.addItems(self.file_name_to_paths.keys())
         self.open_button = QPushButton("Open Viewer")
 
         self.layout.addWidget(self.selector_label)
@@ -100,7 +101,7 @@ class ImageSequenceViewer(QWidget):
         full_path = Path(selected_file)
         self.data = self.dff_traces[full_path.stem[:-4]]
 
-        img = tifffile.imread(full_path)
+        img = tifffile.imread(self.file_name_to_paths[selected_file])
         self.images = normalize_16bit_to_8bit(img)
 
         self.clear_file_selector()
