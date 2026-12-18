@@ -109,7 +109,6 @@ class Model:
                 f"Could not find any embryos with first peak after {first_peak_threshold} minutes."
             )
 
-        config.save_params()
         return self.add_dataset(DatasetModel(dataset), group_name)
 
     def add_dataset(self, dataset: DatasetModel, group_name: str):
