@@ -140,11 +140,11 @@ class Trace:
     # ============================================================
     @property
     def peak_aucs(self):
-        return self.get_aucs_from_bounds_and_proms(self.peak_bounds_indices, self.peak_idxes, self.peak_proms)
+        return self.get_peak_aucs(self.peak_bounds_indices)
 
     @property
     def mini_aucs(self):
-        return self.get_aucs_from_bounds_and_proms(self.mini_bounds_indices, self.mini_idxes, self.mini_proms)
+        return self.get_mini_aucs(self.mini_bounds_indices, self.mini_idxes, self.mini_proms)
 
     # ============================================================
     # SKEWS.
@@ -652,32 +652,22 @@ class Trace:
         bound_times = np.vstack((self.time[start_idxs], self.time[end_idxs])).T
         return bound_times
 
-    def get_slices_from_bounds(self, bounds_indices):
-        dff = self.dff[: self.trim_idx]
-        idx_slices = [dff[x[0] : x[1]] for x in bounds_indices]
-        time_slices = [self.time[x[0] : x[1]] for x in bounds_indices]
-        return list(zip(idx_slices, time_slices))
-
-    def get_proms_slices_from_bounds(self, bounds_indices, idxes, proms):
-        dff = self.dff[: self.trim_idx]
-        idx_slices = [
-            dff[x[0]:x[1]] - (dff[p] - prom)
-            for x, p, prom in zip(bounds_indices, idxes, proms)
-        ]
-        time_slices = [self.time[x[0] : x[1]] for x in bounds_indices]
-        return list(zip(idx_slices, time_slices))
-
-    def get_aucs_from_bounds(self, bounds_indices):
-        time_slices = self.get_slices_from_bounds(bounds_indices)
+    def get_peak_aucs(self, bounds_indices):
+        dff_slice = [self.dff[x[0] : x[1]] for x in bounds_indices]
+        time_slice = [self.time[x[0] : x[1]] for x in bounds_indices]
         aucs = np.asarray(
-            [np.trapezoid(pslice, tslice) for pslice, tslice in time_slices]
+            [np.trapezoid(d, t) for d, t in zip(dff_slice, time_slice)]
         )
         return aucs
 
-    def get_aucs_from_bounds_and_proms(self, bounds_indices, idxes, proms):
-        time_slices = self.get_proms_slices_from_bounds(bounds_indices, idxes, proms)
+    def get_mini_aucs(self, bounds_indices, idxes, proms):
+        dff_slice = [
+                    self.dff[x[0]:x[1]] - (self.dff[p] - prom)
+                    for x, p, prom in zip(bounds_indices, idxes, proms)
+                ]
+        time_slice = [self.time[x[0] : x[1]] for x in bounds_indices]
         aucs = np.asarray(
-            [np.trapezoid(pslice, tslice) for pslice, tslice in time_slices]
+            [np.trapezoid(d, t) for d, t in zip(dff_slice, time_slice)]
         )
         return aucs
 
@@ -799,15 +789,18 @@ class Trace:
         # changed = ~np.isclose(prom, new_prom)
         # changed_prom_peaks = peaks[changed]
         # for i in np.where(~np.isclose(prom, new_prom))[0]:
-        #     print(f"Peak {time[peaks[i]]}: {prom[i]:.3f} → {new_prom[i]:.3f}")
+        #     print(f"Peak {self.time[peaks[i]]}: {prom[i]:.3f} → {new_prom[i]:.3f}")
 
         return new_prom_peak, new_prom_mini
 
     def calculate_boundless_widths(self, dff, events, prominences, rel_height=0.98, floor=0.01):
         left_limits = [([i for i in range(e) if dff[i] <= floor] or [0])[-1] for e in events]
-        left_limits = np.array(left_limits)
+        left_limits = np.array(left_limits, dtype=np.intp)
         right_limits = [([i for i in range(e+1, len(dff)) if dff[i] <= floor] or [len(dff)-1])[0] for e in events]
-        right_limits = np.array(right_limits)
+        right_limits = np.array(right_limits, dtype=np.intp)
+
+        events = np.asarray(events, dtype=np.intp)
+        prominences = np.asarray(prominences, dtype=np.float64)
 
         _, _, left_ips, right_ips = spsig.peak_widths(
             dff, events, rel_height=rel_height, prominence_data=(prominences, left_limits, right_limits)
